@@ -1,10 +1,76 @@
 """Main entry point for the Interactive CSV Analysis Tool."""
 
+from pathlib import Path
 from textual.app import App
+from textual.binding import Binding
+
+from interactive_csv.screens.entry_screen import EntryScreen
+from interactive_csv.screens.file_picker_screen import create_file_picker
+from interactive_csv.screens.sql_screen import SQLScreen
+from interactive_csv.screens.agent_screen import AgentScreen
+from interactive_csv.services.data_service import PolarsDataService
+from interactive_csv.services.llm_service import MockLLMService
 
 
 class InteractiveCSVApp(App):
     """Main application class for Interactive CSV Analysis Tool."""
+
+    BINDINGS = [
+        Binding("q", "quit_app", "Quit"),
+        Binding("f", "open_file_picker", "File Picker"),
+    ]
+
+    CSS = """
+    #title {
+        margin: 2;
+        text-style: bold;
+        text-align: center;
+    }
+
+    #file-input {
+        margin: 1;
+        width: 60;
+    }
+
+    #select-file {
+        margin: 1;
+    }
+
+    #mode-label {
+        margin: 1;
+        text-style: bold;
+        text-align: center;
+    }
+
+    #sql-input {
+        margin: 1;
+    }
+
+    #agent-input {
+        margin: 1;
+    }
+
+    #data-table {
+        margin: 1;
+        height: 1fr;
+    }
+
+    #picker-title {
+        margin: 1;
+        text-style: bold;
+        text-align: center;
+    }
+
+    Label {
+        text-align: center;
+    }
+    """
+
+    def __init__(self):
+        """Initialize the application."""
+        super().__init__()
+        self.data_service = PolarsDataService()
+        self.llm_service = MockLLMService()  # Using mock service for now
 
     def compose(self):
         """Create child widgets for the app."""
@@ -12,7 +78,28 @@ class InteractiveCSVApp(App):
 
     def on_mount(self) -> None:
         """Called when app starts."""
-        pass
+        self.push_screen(EntryScreen())
+
+    def _load_file_from_entry(self, file_path: Path) -> None:
+        """Load CSV file from entry screen (called from entry screen)."""
+        try:
+            self.data_service.load_csv(file_path)
+            rows, cols = self.data_service.get_shape()
+            self.notify(f"Loaded {file_path.name}: {rows} rows, {cols} columns", severity="information")
+            # According to architecture, go to Agent screen first
+            self.push_screen(AgentScreen(self.data_service, self.llm_service))
+        except Exception as e:
+            self.notify(f"Error loading file: {str(e)}", severity="error")
+
+    async def action_open_file_picker(self) -> None:
+        """Open file picker dialog."""
+        result = await self.push_screen_wait(create_file_picker())
+        if result:
+            self._load_file_from_entry(result)
+
+    def action_quit_app(self) -> None:
+        """Quit the application."""
+        self.exit()
 
 
 def main():

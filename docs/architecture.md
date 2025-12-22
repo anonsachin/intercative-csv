@@ -129,11 +129,24 @@ TUI - textual
 local llm framework - mlx
 local llm - gemma 3 270m
 Dataframe - polars
+File picker - https://github.com/davep/textual-fspicker
 
 # Features
+### style guide
+    - Center all the widgets and text
 ## Entry screen
+    - Press esc to exit in this screen
+    - Press i to start typing the location of the file
     - it consists of a text box which is a file picker, the file name is used to load the csv into a dataframe.
+    - the file picker has drop down with a suggestions of address to explore
 ## SQL screen 
     - sql input is taken and processed on the polars data frame
+    - press r to reset the query and give the original dataframe
 ## Agent screen
     - text input is taken, it is then sent to the llm to be converted into a sql query which is then executed on the dataframe
+    - press r to reset the query and give the original dataframe
+
+## Global feautre
+when not typing in the text boxes
+    - press q to exit
+    - f going to file picker
