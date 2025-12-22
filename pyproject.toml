@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "interactive-csv"
+version = "0.1.0"
+description = "Interactive CSV analysis tool with SQL and AI-powered query capabilities"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "textual==0.45.1",
+    "polars==0.20.4",
+    "mlx==0.20.0",
+]
+
+[project.scripts]
+interactive-csv = "interactive_csv.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
