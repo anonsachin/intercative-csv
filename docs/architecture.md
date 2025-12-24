@@ -144,6 +144,7 @@ File picker - https://github.com/davep/textual-fspicker
     - press r to reset the query and give the original dataframe
 ## Agent screen
     - text input is taken, it is then sent to the llm to be converted into a sql query which is then executed on the dataframe
+    - second text input which appears contianing the sql query generated, which is editable and can be run as well.
     - press r to reset the query and give the original dataframe
 
 ## Global feautre

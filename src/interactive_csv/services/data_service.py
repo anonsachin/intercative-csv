@@ -1,95 +1,96 @@
 """Data service for CSV loading and SQL query execution."""
 
-from abc import ABC, abstractmethod
-from pathlib import Path
+from typing import Protocol, Optional
+from threading import Lock
 import polars as pl
+import duckdb
+
+TABLE_NAME = 'data'
+
+class DataQueryService(Protocol):
+    """Interface for data query operations (DuckDB)."""
+    def load_csv(self, file_path: str) -> None: ...
+    def query(self, sql: str) -> pl.DataFrame: ...
+    def get_preview(self, limit: int = 100) -> pl.DataFrame: ...
+    def get_schema(self) -> str: ...
+    def reset(self) -> "DataQueryService": ...
 
 
-class DataServiceInterface(ABC):
-    """Interface for data service operations."""
+class DuckDBService:
+    _instance: Optional["DuckDBService"] = None
+    _lock: Lock = Lock()
+    _conn: duckdb.DuckDBPyConnection
+    
+    def __new__(cls):
+        """Singleton pattern implementation to ensure only one instance of the class is created.
 
-    @abstractmethod
-    def load_csv(self, file_path: Path) -> None:
-        """Load CSV file into memory."""
-        pass
+        This method will return the same instance of the class if it has already been created.
+        """
+        if cls._instance is None:
+            with cls._lock:
+                if cls._instance is None:
+                    cls._instance = super().__new__(cls)
+                    cls._instance._conn = duckdb.connect(":memory:")
+        return cls._instance
 
-    @abstractmethod
-    def execute_sql(self, query: str) -> pl.DataFrame:
-        """Execute SQL query and return results."""
-        pass
+    def register(self, name: str, df: pl.DataFrame) -> None:
+        """
+        Register a Polars DataFrame with DuckDB under a given name.
 
-    @abstractmethod
-    def get_preview(self, limit: int = 100) -> pl.DataFrame:
-        """Get preview of the data."""
-        pass
+        Args:
+            name: str, name of the DataFrame to register.
+            df: pl.DataFrame, DataFrame to register.
 
-    @abstractmethod
-    def has_data(self) -> bool:
-        """Check if data is loaded."""
-        pass
+        Returns:
+            None
+        """
+        self._conn.register(name, df)
 
-    @abstractmethod
-    def get_columns(self) -> list[str]:
-        """Get column names."""
-        pass
+    def load_csv(self, file_path: str) -> None:
+        """
+        Load a CSV file into memory and register it with DuckDB.
 
-    @abstractmethod
-    def reset_operation(self, limit=100) -> pl.DataFrame:
-        """Reset the operation."""
-        pass
+        Args:
+            file_path: str, path to the CSV file to load.
 
-
-class PolarsDataService(DataServiceInterface):
-    """Polars-based data service implementation."""
-
-    def __init__(self):
-        """Initialize the data service."""
-        self._df: pl.DataFrame | None = None
-        self._current_df: pl.DataFrame | None = None
-        self._file_path: Path | None = None
-
-    def load_csv(self, file_path: Path) -> None:
-        """Load CSV file into memory."""
-        assert file_path.exists(), f"File not found: {file_path}"
-        assert file_path.suffix.lower() == ".csv", f"Not a CSV file: {file_path}"
-
-        self._file_path = file_path
+        Returns:
+            None
+        """
         self._df = pl.read_csv(file_path)
-        self._current_df = self._df
+        self._df = self._df.rename({
+            col: col.replace(" ", "_").replace("\n", "_") 
+            for col in self._df.columns
+        })
+        self._current = self._df
+        self.register(TABLE_NAME, self._current)
+    
+    def query(self, sql: str) -> pl.DataFrame:
+        """
+        Execute a SQL query on the registered DataFrame.
 
-    def execute_sql(self, query: str) -> pl.DataFrame:
-        """Execute SQL query and return results."""
-        assert self._df is not None, "No data loaded. Call load_csv first."
-        assert query.strip(), "Query cannot be empty"
+        Args:
+            sql: str, SQL query to execute.
 
-        # Register the dataframe as a table named 'data'
-        ctx = pl.SQLContext(data=self._df)
-        result = ctx.execute(query)
-        self._current_df = result.collect()
-        return self._current_df
+        Returns:
+            pl.DataFrame, result of the executed SQL query.
+        """
+        self._current = self._conn.execute(sql).pl()
+        self.register(TABLE_NAME, self._current)
+        return self._current
 
     def get_preview(self, limit: int = 100) -> pl.DataFrame:
-        """Get preview of the data."""
-        assert self._df is not None, "No data loaded. Call load_csv first."
+        return self._current.head(limit)
+    
+    def get_schema(self) -> str:
+        schema = self._conn.execute(f"DESCRIBE {TABLE_NAME}").fetchall()
+        columns = [f"    {col[0]} {col[1]}" for col in schema]
+        return f"CREATE TABLE {TABLE_NAME} (\n{',\n'.join(columns)}\n);"
 
-        return self._df.head(limit)
+    def reset(self) -> "DuckDBService":
+        self._current = self._df
+        self._conn.execute(f"DROP VIEW IF EXISTS {TABLE_NAME}")
+        self.register(TABLE_NAME, self._current)
+        return self
 
-    def has_data(self) -> bool:
-        """Check if data is loaded."""
-        return self._df is not None
-
-    def get_columns(self) -> list[str]:
-        """Get column names."""
-        assert self._df is not None, "No data loaded. Call load_csv first."
-        return self._df.columns
-
-    def reset_operation(self, limit=100) -> pl.DataFrame:
-        """Reset the operation."""
-        assert self._df is not None, "No data loaded. Call load_csv first."
-        self._current_df = self._df
-        return self._df.head(limit)
-
-    def get_shape(self) -> tuple[int, int]:
-        """Get dataframe shape (rows, columns)."""
-        assert self._df is not None, "No data loaded. Call load_csv first."
-        return self._df.shape
+    def close(self):
+        self._conn.close()

@@ -1,6 +1,5 @@
 """File picker screen for selecting CSV files."""
 
-from pathlib import Path
 from textual_fspicker import FileOpen, Filters
 
 
@@ -9,7 +8,6 @@ from textual_fspicker import FileOpen, Filters
 def create_file_picker() -> FileOpen:
     """Create and return a FileOpen picker configured for CSV files."""
     return FileOpen(
-        path=Path.home(),
         filters=Filters(
             ("CSV files", lambda p: p.suffix.lower() == ".csv"),
             ("All files", lambda _: True),

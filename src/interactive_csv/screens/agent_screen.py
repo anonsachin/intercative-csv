@@ -1,9 +1,12 @@
 """Agent screen for AI-powered natural language queries."""
 
+
 from textual.screen import Screen
 from textual.widgets import Input, DataTable, Label, Footer
 from textual.containers import Container, Vertical
 from textual.binding import Binding
+from interactive_csv.services.data_service import DataQueryService, TABLE_NAME
+from interactive_csv.services.llm_service import LLMServiceInterface
 
 
 class AgentScreen(Screen):
@@ -11,22 +14,26 @@ class AgentScreen(Screen):
 
     BINDINGS = [
         Binding("tab", "switch_to_sql", "Switch to SQL Mode"),
-        Binding("i", "focus_input", "Enter Query"),
+        Binding("i", "focus_text_input", "Enter Text Query"),
+        Binding("s", "focus_sql_input", "Edit SQL Query"),
         Binding("escape", "blur_input", "Exit Input"),
         Binding("r", "reset_query", "Reset to Original Data"),
     ]
 
-    def __init__(self, data_service=None, llm_service=None):
+    def __init__(self, data_service: DataQueryService, llm_service: LLMServiceInterface):
         """Initialize agent screen."""
         super().__init__()
         self.data_service = data_service
         self.llm_service = llm_service
-        self.input_focused = False
+        self.text_input_focused = False
+        self.sql_input_focused = False
 
     def compose(self):
         """Create child widgets."""
         yield Label("AGENT MODE", id="mode-label")
         yield Input(placeholder="Text query...", id="agent-input")
+        yield Label("Generated SQL (press 's' to edit):", id="sql-label")
+        yield Input(placeholder="SQL query will appear here...", id="agent-sql-input")
         yield DataTable(id="data-table")
         yield Footer()
 
@@ -35,27 +42,61 @@ class AgentScreen(Screen):
         table = self.query_one(DataTable)
         table.cursor_type = "row"
 
-        if self.data_service and self.data_service.has_data():
+        if self.data_service:
             self._display_data(self.data_service.get_preview())
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
-        """Handle natural language query submission."""
-        query = event.value
-        if query and self.data_service:
-            if self.llm_service:
-                # Convert text to SQL using LLM
-                try:
-                    sql_query = self.llm_service.text_to_sql(query, self.data_service.get_columns())
-                    self.notify(f"Generated SQL: {sql_query}", severity="information")
+        """Handle input submission from either text or SQL input."""
+        if event.input.id == "agent-input":
+            # Handle text query
+            self._handle_text_query(event.value)
+            event.input.value = ""
+        elif event.input.id == "agent-sql-input":
+            # Handle SQL query execution
+            self._handle_sql_query(event.value)
 
-                    # Execute the generated SQL
-                    result = self.data_service.execute_sql(sql_query)
-                    self._display_data(result)
-                    event.input.value = ""
-                except Exception as e:
-                    self.notify(f"Query error: {str(e)}", severity="error")
-            else:
-                self.notify("LLM service not available", severity="warning")
+    def _handle_text_query(self, query: str) -> None:
+        """Process natural language query and generate SQL."""
+        if not query or not self.data_service:
+            return
+
+        if not self.llm_service:
+            self.notify("LLM service not available", severity="error")
+            return
+
+        if not self.llm_service.is_available():
+            self.notify("LLM model not loaded. Please install: pip install torch transformers accelerate", severity="error")
+            return
+
+        try:
+            # Convert text to SQL using LLM
+            self.notify(f"Generating SQL for {query}", severity="information")
+            sql_query = self.llm_service.text_to_sql(query ,self.data_service.get_schema())
+            self.notify(f"Generated SQL ={sql_query}", severity="information")
+
+            # Display the generated SQL in the SQL input
+            sql_input = self.query_one("#agent-sql-input", Input)
+            sql_input.value = sql_query
+
+            # Execute the SQL automatically
+            result = self.data_service.query(sql_query)
+            self._display_data(result)
+        except RuntimeError as e:
+            self.notify(f"LLM error: {str(e)}", severity="error")
+        except Exception as e:
+            self.notify(f"Query error: {str(e)}", severity="error")
+
+    def _handle_sql_query(self, sql_query: str) -> None:
+        """Execute the SQL query directly."""
+        if not sql_query or not self.data_service:
+            return
+
+        try:
+            result = self.data_service.query(sql_query)
+            self._display_data(result)
+            self.notify("SQL executed successfully", severity="information")
+        except Exception as e:
+            self.notify(f"SQL error: {str(e)}", severity="error")
 
     def _display_data(self, df) -> None:
         """Display dataframe in the table."""
@@ -63,6 +104,7 @@ class AgentScreen(Screen):
         table.clear(columns=True)
 
         if df is None or df.height == 0:
+            self.notify("No data to display", severity="information")
             return
 
         # Add columns
@@ -76,34 +118,48 @@ class AgentScreen(Screen):
 
     def action_switch_to_sql(self) -> None:
         """Switch to SQL mode."""
-        if not self.input_focused:
+        if not self.text_input_focused and not self.sql_input_focused:
             from interactive_csv.screens.sql_screen import SQLScreen
             self.app.push_screen(SQLScreen(self.data_service, self.llm_service))
 
-    def action_focus_input(self) -> None:
-        """Focus the input field."""
-        if not self.input_focused:
-            input_widget = self.query_one(Input)
+    def action_focus_text_input(self) -> None:
+        """Focus the text query input field."""
+        if not self.text_input_focused and not self.sql_input_focused:
+            input_widget = self.query_one("#agent-input", Input)
             input_widget.focus()
-            self.input_focused = True
+            self.text_input_focused = True
+
+    def action_focus_sql_input(self) -> None:
+        """Focus the SQL query input field."""
+        if not self.text_input_focused and not self.sql_input_focused:
+            input_widget = self.query_one("#agent-sql-input", Input)
+            input_widget.focus()
+            self.sql_input_focused = True
 
     def action_blur_input(self) -> None:
-        """Blur the input field."""
-        if self.input_focused:
+        """Blur any focused input field."""
+        if self.text_input_focused or self.sql_input_focused:
             self.focus_next()
-            self.input_focused = False
+            self.text_input_focused = False
+            self.sql_input_focused = False
 
     def on_input_changed(self, event: Input.Changed) -> None:
-        """Track when input gets focus."""
-        self.input_focused = event.input.has_focus
+        """Track when inputs get focus."""
+        if event.input.id == "agent-input":
+            self.text_input_focused = event.input.has_focus
+        elif event.input.id == "agent-sql-input":
+            self.sql_input_focused = event.input.has_focus
 
     def action_reset_query(self) -> None:
         """Reset query and display original dataframe."""
-        if not self.input_focused and self.data_service and self.data_service.has_data():
-            # Clear the input field
-            input_widget = self.query_one(Input)
-            input_widget.value = ""
+        if not self.text_input_focused and not self.sql_input_focused:
+            if self.data_service :
+                # Clear both input fields
+                text_input = self.query_one("#agent-input", Input)
+                sql_input = self.query_one("#agent-sql-input", Input)
+                text_input.value = ""
+                sql_input.value = ""
 
-            # Display the original data preview
-            self._display_data(self.data_service.reset_operation())
-            self.notify("Reset to original data", severity="information")
+                # Display the original data preview
+                self._display_data(self.data_service.reset().get_preview())
+                self.notify("Reset to original data", severity="information")

@@ -4,7 +4,8 @@ from textual.screen import Screen
 from textual.widgets import Input, DataTable, Label, Footer
 from textual.containers import Container, Vertical
 from textual.binding import Binding
-
+from interactive_csv.services.data_service import DataQueryService
+from interactive_csv.services.llm_service import LLMServiceInterface
 
 class SQLScreen(Screen):
     """SQL query screen."""
@@ -16,7 +17,7 @@ class SQLScreen(Screen):
         Binding("r", "reset_query", "Reset to Original Data"),
     ]
 
-    def __init__(self, data_service=None, llm_service=None):
+    def __init__(self, data_service: DataQueryService, llm_service: LLMServiceInterface):
         """Initialize SQL screen."""
         super().__init__()
         self.data_service = data_service
@@ -35,7 +36,7 @@ class SQLScreen(Screen):
         table = self.query_one(DataTable)
         table.cursor_type = "row"
 
-        if self.data_service and self.data_service.has_data():
+        if self.data_service :
             self._display_data(self.data_service.get_preview())
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -43,7 +44,7 @@ class SQLScreen(Screen):
         query = event.value
         if query and self.data_service:
             try:
-                result = self.data_service.execute_sql(query)
+                result = self.data_service.query(query)
                 self._display_data(result)
                 event.input.value = ""
             except Exception as e:
@@ -91,11 +92,11 @@ class SQLScreen(Screen):
 
     def action_reset_query(self) -> None:
         """Reset query and display original dataframe."""
-        if not self.input_focused and self.data_service and self.data_service.has_data():
+        if not self.input_focused and self.data_service:
             # Clear the input field
             input_widget = self.query_one(Input)
             input_widget.value = ""
 
             # Display the original data preview
-            self._display_data(self.data_service.reset_operation())
+            self._display_data(self.data_service.reset().get_preview())
             self.notify("Reset to original data", severity="information")

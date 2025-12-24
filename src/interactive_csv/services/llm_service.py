@@ -1,107 +1,55 @@
 """LLM service for text-to-SQL conversion using Gemma 3."""
 
-from abc import ABC, abstractmethod
+import json
+from typing import Protocol
+import ollama
 
-
-class LLMServiceInterface(ABC):
+class LLMServiceInterface(Protocol):
     """Interface for LLM service operations."""
+    def text_to_sql(self, text_query: str, df_schema: str) -> str: ...
+    def is_available(self) -> bool: ...
 
-    @abstractmethod
-    def text_to_sql(self, text_query: str, columns: list[str]) -> str:
-        """Convert natural language query to SQL."""
-        pass
+###############Constants#####################
+from interactive_csv.services.data_service import TABLE_NAME
+MODEL_NAME = 'duckdb-nsql:7b-q4_0'
 
-    @abstractmethod
-    def is_available(self) -> bool:
-        """Check if LLM service is available."""
-        pass
-
-
-class GemmaLLMService(LLMServiceInterface):
-    """Gemma 3 270m based LLM service using MLX framework."""
-
-    def __init__(self):
-        """Initialize the LLM service."""
-        self._model = None
+class OllamaService:
+    def __init__(self, model_name: str = MODEL_NAME):
         self._available = False
-        # TODO: Initialize MLX and load Gemma 3 270m model
+        self.model_name = model_name
+         # Check and pull model on initialization
+        self._available = self._check_and_pull_model()
 
-    def text_to_sql(self, text_query: str, columns: list[str]) -> str:
-        """Convert natural language query to SQL.
+    def _check_and_pull_model(self) -> bool:
+        """Check if model exists, pull if not."""
+        try:
+            models = ollama.list()
+            model_names = [m['model'] for m in models.get('models', [])]
+            
+            if self.model_name in model_names or f"{self.model_name}:latest" in model_names:
+                print(f"✓ Model '{self.model_name}' is available.")
+                return True
+            
+            print(f"Pulling model '{self.model_name}'...")
+            ollama.pull(self.model_name)
+            print(f"✓ Model pulled successfully.")
+            return True
+            
+        except Exception as e:
+            print(f"✗ Failed to initialize model: {e}")
+            return False
 
-        Args:
-            text_query: Natural language query from user
-            columns: List of column names in the dataframe
-
-        Returns:
-            SQL query string
-        """
-        assert text_query.strip(), "Query cannot be empty"
-
-        if not self._available:
-            raise RuntimeError("LLM model not loaded")
-
-        # TODO: Implement actual text-to-SQL conversion using Gemma 3
-        # For now, return a placeholder
-        # This would use MLX to run the model and generate SQL
-
-        # Placeholder implementation
-        columns_str = ", ".join(columns)
-        prompt = f"""Convert this natural language query to SQL.
-Available columns: {columns_str}
-Table name: data
-
-Query: {text_query}
-
-SQL:"""
-
-        # TODO: Use MLX to generate SQL from prompt
-        # For now, just return a simple SELECT *
-        return "SELECT * FROM data LIMIT 10"
-
-    def is_available(self) -> bool:
-        """Check if LLM service is available."""
+    def is_available(self):
         return self._available
 
-
-class MockLLMService(LLMServiceInterface):
-    """Mock LLM service for testing without actual model."""
-
-    def __init__(self):
-        """Initialize mock service."""
-        self._available = True
-
-    def text_to_sql(self, text_query: str, columns: list[str]) -> str:
-        """Convert natural language query to SQL using simple pattern matching.
-
-        Args:
-            text_query: Natural language query from user
-            columns: List of column names in the dataframe
-
-        Returns:
-            SQL query string
-        """
-        assert text_query.strip(), "Query cannot be empty"
-
-        query_lower = text_query.lower()
-
-        # Simple pattern matching for common queries
-        if "all" in query_lower or "everything" in query_lower:
-            return "SELECT * FROM data LIMIT 100"
-        elif "count" in query_lower:
-            return "SELECT COUNT(*) as count FROM data"
-        elif "first" in query_lower or "top" in query_lower:
-            # Extract number if present
-            words = query_lower.split()
-            for i, word in enumerate(words):
-                if word.isdigit():
-                    limit = word
-                    return f"SELECT * FROM data LIMIT {limit}"
-            return "SELECT * FROM data LIMIT 10"
-        else:
-            # Default: show sample data
-            return "SELECT * FROM data LIMIT 20"
-
-    def is_available(self) -> bool:
-        """Check if LLM service is available."""
-        return self._available
+    def text_to_sql(self, text_query: str, df_schema: str) -> str:
+        system=f'''Here is the database schema that the SQL query will run on:
+{df_schema}
+'''
+        r = ollama.generate(
+            model=self.model_name,
+            system=system,
+            prompt=text_query,
+        )
+        assert "response" in r, f"Failed to generate response \n {r}"
+        return str(r["response"])
