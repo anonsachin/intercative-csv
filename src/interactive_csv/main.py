@@ -92,7 +92,12 @@ class InteractiveCSVApp(App):
 
     def on_mount(self) -> None:
         """Called when app starts."""
-        self.push_screen(create_file_picker())
+        self.push_screen(create_file_picker(), callback=self._on_file_picked)
+
+    def _on_file_picked(self, result: Path | None) -> None:
+        """Handle file picker result."""
+        if result:
+            self._load_file_from_entry(result)
 
     def _load_file_from_entry(self, file_path: Path) -> None:
         """Load CSV file from entry screen (called from entry screen)."""
@@ -105,12 +110,9 @@ class InteractiveCSVApp(App):
         except Exception as e:
             self.notify(f"Error loading file: {str(e)}", severity="error")
 
-    async def action_open_file_picker(self) -> None:
+    def action_open_file_picker(self) -> None:
         """Open file picker dialog."""
-        try:
-            self.push_screen(create_file_picker())
-        except Exception as e:
-            self.notify(f"Error loading file: {str(e)}", severity="error")
+        self.push_screen(create_file_picker(), callback=self._on_file_picked)
 
     def action_quit_app(self) -> None:
         """Quit the application."""
