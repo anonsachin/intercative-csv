@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "interactive-csv"
-version = "0.1.0"
+version = "0.1.1"
 description = "Interactive CSV analysis tool with SQL and AI-powered query capabilities"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -20,8 +20,34 @@ dependencies = [
     "toolz>=0.12.0",
 ]
 
+[project.optional-dependencies]
+test = [
+    "pytest>=7.4.0",
+    "pytest-asyncio>=0.21.0",
+    "pytest-mock>=3.11.0",
+    "pytest-cov>=4.1.0",
+]
+
 [project.scripts]
 interactive-csv = "interactive_csv.main:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "-v",
+    "--strict-markers",
+    "--cov=src/interactive_csv",
+    "--cov-report=term-missing",
+]
+markers = [
+    "asyncio: mark test as async",
+    "unit: mark test as unit test",
+    "integration: mark test as integration test",
+]

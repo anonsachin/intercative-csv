@@ -2,7 +2,7 @@
 
 
 from textual.screen import Screen
-from textual.widgets import Input, DataTable, Label, Footer
+from textual.widgets import Input, DataTable, Label, Footer, TextArea
 from textual.containers import Container, Vertical
 from textual.binding import Binding
 from interactive_csv.services.data_service import DataQueryService, TABLE_NAME
@@ -16,6 +16,7 @@ class AgentScreen(Screen):
         Binding("tab", "switch_to_sql", "Switch to SQL Mode"),
         Binding("i", "focus_text_input", "Enter Text Query"),
         Binding("s", "focus_sql_input", "Edit SQL Query"),
+        Binding("shift+enter", "execute_sql", "Execute SQL"),
         Binding("escape", "blur_input", "Exit Input"),
         Binding("r", "reset_query", "Reset to Original Data"),
     ]
@@ -33,7 +34,7 @@ class AgentScreen(Screen):
         yield Label("AGENT MODE", id="mode-label")
         yield Input(placeholder="Text query...", id="agent-input")
         yield Label("Generated SQL (press 's' to edit):", id="sql-label")
-        yield Input(placeholder="SQL query will appear here...", id="agent-sql-input")
+        yield TextArea(id="agent-sql-input")
         yield DataTable(id="data-table")
         yield Footer()
 
@@ -46,14 +47,11 @@ class AgentScreen(Screen):
             self._display_data(self.data_service.get_preview())
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
-        """Handle input submission from either text or SQL input."""
+        """Handle input submission from text input."""
         if event.input.id == "agent-input":
             # Handle text query
             self._handle_text_query(event.value)
             event.input.value = ""
-        elif event.input.id == "agent-sql-input":
-            # Handle SQL query execution
-            self._handle_sql_query(event.value)
 
     def _handle_text_query(self, query: str) -> None:
         """Process natural language query and generate SQL."""
@@ -75,20 +73,27 @@ class AgentScreen(Screen):
             self.notify(f"Generated SQL ={sql_query}", severity="information")
 
             # Display the generated SQL in the SQL input
-            sql_input = self.query_one("#agent-sql-input", Input)
-            sql_input.value = sql_query
+            sql_input = self.query_one("#agent-sql-input", TextArea)
+            sql_input.load_text(sql_query)
 
             # Execute the SQL automatically
             result = self.data_service.query(sql_query)
+            self.notify(f"Generated columns {result.columns}", severity="information")
             self._display_data(result)
         except RuntimeError as e:
             self.notify(f"LLM error: {str(e)}", severity="error")
         except Exception as e:
             self.notify(f"Query error: {str(e)}", severity="error")
 
-    def _handle_sql_query(self, sql_query: str) -> None:
-        """Execute the SQL query directly."""
-        if not sql_query or not self.data_service:
+    def _handle_sql_query(self) -> None:
+        """Execute the SQL query from the TextArea."""
+        if not self.data_service:
+            return
+
+        sql_input = self.query_one("#agent-sql-input", TextArea)
+        sql_query = sql_input.text
+
+        if not sql_query or not sql_query.strip():
             return
 
         try:
@@ -132,9 +137,13 @@ class AgentScreen(Screen):
     def action_focus_sql_input(self) -> None:
         """Focus the SQL query input field."""
         if not self.text_input_focused and not self.sql_input_focused:
-            input_widget = self.query_one("#agent-sql-input", Input)
+            input_widget = self.query_one("#agent-sql-input", TextArea)
             input_widget.focus()
             self.sql_input_focused = True
+
+    def action_execute_sql(self) -> None:
+        """Execute the SQL query from the TextArea."""
+        self._handle_sql_query()
 
     def action_blur_input(self) -> None:
         """Blur any focused input field."""
@@ -144,11 +153,14 @@ class AgentScreen(Screen):
             self.sql_input_focused = False
 
     def on_input_changed(self, event: Input.Changed) -> None:
-        """Track when inputs get focus."""
+        """Track when text input gets focus."""
         if event.input.id == "agent-input":
             self.text_input_focused = event.input.has_focus
-        elif event.input.id == "agent-sql-input":
-            self.sql_input_focused = event.input.has_focus
+
+    def on_text_area_changed(self, event: TextArea.Changed) -> None:
+        """Track when TextArea gets focus."""
+        if event.text_area.id == "agent-sql-input":
+            self.sql_input_focused = event.text_area.has_focus
 
     def action_reset_query(self) -> None:
         """Reset query and display original dataframe."""
@@ -156,9 +168,9 @@ class AgentScreen(Screen):
             if self.data_service :
                 # Clear both input fields
                 text_input = self.query_one("#agent-input", Input)
-                sql_input = self.query_one("#agent-sql-input", Input)
+                sql_input = self.query_one("#agent-sql-input", TextArea)
                 text_input.value = ""
-                sql_input.value = ""
+                sql_input.clear()
 
                 # Display the original data preview
                 self._display_data(self.data_service.reset().get_preview())

@@ -58,7 +58,7 @@ class DuckDBService:
         """
         self._df = pl.read_csv(file_path)
         self._df = self._df.rename({
-            col: col.replace(" ", "_").replace("\n", "_") 
+            col: col.replace(" ", "_").replace("\n", "_").replace("(","").replace(")","").replace("__","_") 
             for col in self._df.columns
         })
         self._current = self._df
@@ -75,6 +75,10 @@ class DuckDBService:
             pl.DataFrame, result of the executed SQL query.
         """
         self._current = self._conn.execute(sql).pl()
+        self._current = self._current.rename({
+            col: col.replace("(","_").replace(")","").replace("__","_") 
+            for col in self._current.columns
+        })
         self.register(TABLE_NAME, self._current)
         return self._current
 
