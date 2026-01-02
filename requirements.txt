@@ -1,4 +1,4 @@
-textual==0.45.1
+textual[syntax]==0.45.1
 polars==0.20.4
 ollama>=0.1.0
 textual-fspicker

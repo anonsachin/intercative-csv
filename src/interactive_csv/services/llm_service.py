@@ -1,7 +1,7 @@
 """LLM service for text-to-SQL conversion using Gemma 3."""
 
-import json
-from typing import Protocol
+from typing import Protocol, Optional
+from threading import Lock
 import ollama
 
 class LLMServiceInterface(Protocol):
@@ -10,19 +10,27 @@ class LLMServiceInterface(Protocol):
     def is_available(self) -> bool: ...
 
 ###############Constants#####################
-from interactive_csv.services.data_service import TABLE_NAME
-MODEL_NAME = 'duckdb-nsql:7b-q4_0'
+MODEL_NAME = 'duckdb-nsql:7b-q4_0' 
+# MODEL_NAME = 'sqlcoder:7b'
 
 class OllamaService:
-    def __init__(self, model_name: str = MODEL_NAME):
-        self._available = False
-        self.model_name = model_name
-         # Check and pull model on initialization
-        self._available = self._check_and_pull_model()
+    _instance: Optional["OllamaService"] = None
+    _lock: Lock = Lock()
+    model_name: str
+    _available: bool
 
+    def __new__(cls, model_name: str = MODEL_NAME):
+        if cls._instance is None:
+            with cls._lock:
+                if cls._instance is None:
+                    cls._instance = super().__new__(cls)
+                    cls._instance.model_name = model_name
+                    cls._instance._available = cls._instance._check_and_pull_model()
+        return cls._instance
     def _check_and_pull_model(self) -> bool:
         """Check if model exists, pull if not."""
         try:
+            
             models = ollama.list()
             model_names = [m['model'] for m in models.get('models', [])]
             
@@ -46,10 +54,11 @@ class OllamaService:
         system=f'''Here is the database schema that the SQL query will run on:
 {df_schema}
 '''
-        r = ollama.generate(
-            model=self.model_name,
-            system=system,
-            prompt=text_query,
-        )
+        with self._lock:
+            r = ollama.generate(
+                model=self.model_name,
+                system=system,
+                prompt=f'{text_query}',
+            )
         assert "response" in r, f"Failed to generate response \n {r}"
         return str(r["response"])

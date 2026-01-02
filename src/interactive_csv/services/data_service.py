@@ -61,8 +61,9 @@ class DuckDBService:
             col: col.replace(" ", "_").replace("\n", "_").replace("(","").replace(")","").replace("__","_") 
             for col in self._df.columns
         })
-        self._current = self._df
-        self.register(TABLE_NAME, self._current)
+        with self._lock:
+            self._current = self._df
+            self.register(TABLE_NAME, self._current)
     
     def query(self, sql: str) -> pl.DataFrame:
         """
@@ -74,27 +75,31 @@ class DuckDBService:
         Returns:
             pl.DataFrame, result of the executed SQL query.
         """
-        self._current = self._conn.execute(sql).pl()
-        self._current = self._current.rename({
-            col: col.replace("(","_").replace(")","").replace("__","_") 
-            for col in self._current.columns
-        })
-        self.register(TABLE_NAME, self._current)
+        with self._lock:
+            self._current = self._conn.execute(sql).pl()
+            self._current = self._current.rename({
+                col: col.replace("(","_").replace(")","").replace("__","_") 
+                for col in self._current.columns
+            })
+            self.register(TABLE_NAME, self._current)
         return self._current
 
     def get_preview(self, limit: int = 100) -> pl.DataFrame:
         return self._current.head(limit)
     
     def get_schema(self) -> str:
-        schema = self._conn.execute(f"DESCRIBE {TABLE_NAME}").fetchall()
-        columns = [f"    {col[0]} {col[1]}" for col in schema]
+        with self._lock:
+            schema = self._conn.execute(f"DESCRIBE {TABLE_NAME}").fetchall()
+            columns = [f"    {col[0]} {col[1]}" for col in schema]
         return f"CREATE TABLE {TABLE_NAME} (\n{',\n'.join(columns)}\n);"
 
     def reset(self) -> "DuckDBService":
-        self._current = self._df
-        self._conn.execute(f"DROP VIEW IF EXISTS {TABLE_NAME}")
-        self.register(TABLE_NAME, self._current)
+        with self._lock:
+            self._current = self._df
+            self._conn.execute(f"DROP VIEW IF EXISTS {TABLE_NAME}")
+            self.register(TABLE_NAME, self._current)
         return self
 
     def close(self):
-        self._conn.close()
+        with self._lock:
+            self._conn.close()

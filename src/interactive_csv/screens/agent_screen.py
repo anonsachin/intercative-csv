@@ -5,8 +5,42 @@ from textual.screen import Screen
 from textual.widgets import Input, DataTable, Label, Footer, TextArea
 from textual.containers import Container, Vertical
 from textual.binding import Binding
+from textual import events
+from typing import Callable, Optional
 from interactive_csv.services.data_service import DataQueryService, TABLE_NAME
 from interactive_csv.services.llm_service import LLMServiceInterface
+
+
+class SQLTextArea(TextArea):
+    """Extended TextArea with SQL execution on Shift+Enter."""
+
+    def __init__(self, *args, on_shift_enter: Optional[Callable[[], None]] = None, **kwargs):
+        """Initialize SQLTextArea with optional callback.
+
+        Args:
+            on_shift_enter: Optional callback function to call when Shift+Enter is pressed
+        """
+        super().__init__(*args, **kwargs)
+        self._on_shift_enter_callback = on_shift_enter
+        self.shifted = False
+
+    async def _on_key(self, event: events.Key) -> None:
+        """Handle key events, specifically Shift+Enter for SQL execution."""
+        # Check for Shift+Enter
+        if event.key == "ctrl":
+            self.shifted = True
+        elif event.key == "enter" and self.shifted:
+            self.text = self.text + "\n"
+            self.shifted = False
+        elif event.key == "enter":
+            if self._on_shift_enter_callback:
+                # Call the callback function
+                self._on_shift_enter_callback()
+            event.prevent_default()
+            event.stop()
+        else:
+            # Call parent handler for other keys
+            await super()._on_key(event)
 
 
 class AgentScreen(Screen):
@@ -34,10 +68,13 @@ class AgentScreen(Screen):
         yield Label("AGENT MODE", id="mode-label")
         yield Input(placeholder="Text query...", id="agent-input")
         yield Label("Generated SQL (press 's' to edit):", id="sql-label")
-        yield TextArea(id="agent-sql-input")
-        yield DataTable(id="data-table")
+        yield SQLTextArea(id="agent-sql-input", on_shift_enter=self._handle_test, language="sql")
+        yield DataTable(id=f"{TABLE_NAME}-table")
         yield Footer()
 
+    def _handle_test(self):
+        self.notify("Test", severity="information")
+        self.notify(self.get_child_by_id("agent-sql-input").text, severity="information")
     def on_mount(self) -> None:
         """Set up the table when mounted."""
         table = self.query_one(DataTable)
@@ -91,6 +128,7 @@ class AgentScreen(Screen):
             return
 
         sql_input = self.query_one("#agent-sql-input", TextArea)
+        self.notify(f"Executing SQL: {sql_input.text}", severity="information")
         sql_query = sql_input.text
 
         if not sql_query or not sql_query.strip():
@@ -123,8 +161,10 @@ class AgentScreen(Screen):
 
     def action_switch_to_sql(self) -> None:
         """Switch to SQL mode."""
+        self.notify("Switching to SQL mode", severity="information")
         if not self.text_input_focused and not self.sql_input_focused:
             from interactive_csv.screens.sql_screen import SQLScreen
+            self.notify("Switching now....", severity="information")
             self.app.push_screen(SQLScreen(self.data_service, self.llm_service))
 
     def action_focus_text_input(self) -> None:
@@ -156,11 +196,6 @@ class AgentScreen(Screen):
         """Track when text input gets focus."""
         if event.input.id == "agent-input":
             self.text_input_focused = event.input.has_focus
-
-    def on_text_area_changed(self, event: TextArea.Changed) -> None:
-        """Track when TextArea gets focus."""
-        if event.text_area.id == "agent-sql-input":
-            self.sql_input_focused = event.text_area.has_focus
 
     def action_reset_query(self) -> None:
         """Reset query and display original dataframe."""
